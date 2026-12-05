@@ -23,6 +23,12 @@
   aviso de área restrita. Os preços vêm das APIs públicas da loja;
   a restrição evita uso por clientes, não protege dados sigilosos.
 
+  MODO CLIENTE (setting "mode" = customer):
+  Página pública "Monte seu orçamento" (templates/page.monte-seu-orcamento.json).
+  Sem login, preço da loja travado, só produtos. O cliente baixa a
+  simulação em PDF, envia o pedido ao WhatsApp da DMR (whatsapp_number)
+  ou compra direto pelo carrinho. Mesmos JS/CSS do modo equipe.
+
   PRINCIPAIS PARTES:
   - script#QuoteConfig-{id}: dados da empresa e padrões (JSON).
   - assets/quote-builder-core.js: cálculos puros (centavos).
@@ -30,9 +36,14 @@
   - assets/quote-builder.css: tela e layout de impressão.
 {%- endcomment -%}
 {%- liquid
+  assign is_customer_mode = false
+  if section.settings.mode == 'customer'
+    assign is_customer_mode = true
+  endif
+
   assign staff_tag = section.settings.staff_tag | strip | downcase
   assign is_staff = false
-  if request.design_mode
+  if is_customer_mode or request.design_mode
     assign is_staff = true
   elsif customer and staff_tag != blank
     for tag in customer.tags
@@ -60,14 +71,26 @@
       {%- if customer -%}
         <p class="qb-locked__text">Sua conta não tem permissão. Peça ao administrador para liberar o acesso.</p>
       {%- elsif shop.customer_accounts_enabled -%}
-        <a class="button" href="{{ routes.account_login_url }}?return_url={{ request.path | url_encode }}">Entrar</a>
+        {%- liquid
+          assign login_url = routes.account_login_url
+          if login_url contains '?'
+            assign login_join = '&'
+          else
+            assign login_join = '?'
+          endif
+        -%}
+        <a class="button" href="{{ login_url }}{{ login_join }}return_url={{ request.path | url_encode }}">Entrar</a>
       {%- endif -%}
     </div>
   </section>
 {%- else -%}
   <script type="application/json" id="QuoteConfig-{{ section.id }}">
     {
+      "mode": {% if is_customer_mode %}"customer"{% else %}"staff"{% endif %},
+      "docLabel": {% if is_customer_mode %}"Simulação"{% else %}"Orçamento"{% endif %},
+      "docDisclaimer": {% if is_customer_mode %}{{ section.settings.customer_disclaimer | json }}{% else %}""{% endif %},
       "company": {
+        "whatsapp": {{ section.settings.whatsapp_number | json }},
         "name": {{ section.settings.company_name | json }},
         "doc": {{ section.settings.company_doc | json }},
         "phone": {{ section.settings.company_phone | json }},
@@ -76,7 +99,7 @@
         "site": {{ shop.url | json }},
         "logo": {{ logo_src | prepend: 'https:' | replace: 'https:https:', 'https:' | json }}
       },
-      "seller": {{ customer.name | default: '' | json }},
+      "seller": {% if is_customer_mode %}""{% else %}{{ customer.name | default: '' | json }}{% endif %},
       "defaults": {
         "validDays": {{ section.settings.valid_days | json }},
         "payment": {{ section.settings.default_payment | json }},
@@ -88,6 +111,19 @@
 
   <section class="qb page-width" data-quote-builder data-config="QuoteConfig-{{ section.id }}" data-root="{{ routes.root_url }}" aria-labelledby="QuoteTitle-{{ section.id }}">
     <header class="qb-top">
+      {%- if is_customer_mode -%}
+        <div class="qb-top__title">
+          <span class="dmr-eyebrow">Orçamento online</span>
+          <h1 id="QuoteTitle-{{ section.id }}">{{ section.settings.customer_title | default: 'Monte seu orçamento' | escape }}</h1>
+          {%- if section.settings.customer_intro != blank -%}
+            <p class="qb-top__intro">{{ section.settings.customer_intro | escape }}</p>
+          {%- endif -%}
+          <p class="qb-top__number">Simulação <strong data-qb-number>—</strong> <span class="qb-top__status" data-qb-status role="status" aria-live="polite"></span></p>
+        </div>
+        <div class="qb-top__actions">
+          <button type="button" class="qb-btn" data-qb-action="new">Limpar lista</button>
+        </div>
+      {%- else -%}
       <div class="qb-top__title">
         <span class="dmr-eyebrow">Área da equipe</span>
         <h1 id="QuoteTitle-{{ section.id }}">Orçamentos</h1>
@@ -105,15 +141,16 @@
           </div>
         </details>
       </div>
+      {%- endif -%}
     </header>
 
     <div class="qb-layout">
       <div class="qb-main">
         <fieldset class="qb-card">
-          <legend class="qb-card__title"><span class="qb-card__step">1</span> Cliente</legend>
+          <legend class="qb-card__title"><span class="qb-card__step">1</span> {% if is_customer_mode %}Seus dados{% else %}Cliente{% endif %}</legend>
           <div class="qb-grid">
             <div class="qb-field qb-field--wide">
-              <label class="field__label" for="QbName-{{ section.id }}">Nome ou razão social *</label>
+              <label class="field__label" for="QbName-{{ section.id }}">{% if is_customer_mode %}Nome ou empresa *{% else %}Nome ou razão social *{% endif %}</label>
               <input class="field__input" id="QbName-{{ section.id }}" data-qb-client="name" autocomplete="off" maxlength="120" required>
             </div>
             <div class="qb-field">
@@ -121,7 +158,7 @@
               <input class="field__input" id="QbDoc-{{ section.id }}" data-qb-client="doc" inputmode="numeric" autocomplete="off" maxlength="20">
             </div>
             <div class="qb-field">
-              <label class="field__label" for="QbPhone-{{ section.id }}">WhatsApp</label>
+              <label class="field__label" for="QbPhone-{{ section.id }}">WhatsApp{% if is_customer_mode %} *{% endif %}</label>
               <input class="field__input" id="QbPhone-{{ section.id }}" data-qb-client="phone" type="tel" inputmode="tel" placeholder="(00) 00000-0000" autocomplete="off" maxlength="20">
             </div>
             <div class="qb-field">
@@ -129,17 +166,17 @@
               <input class="field__input" id="QbEmail-{{ section.id }}" data-qb-client="email" type="email" autocomplete="off" maxlength="120">
             </div>
             <div class="qb-field qb-field--wide">
-              <label class="field__label" for="QbAddress-{{ section.id }}">Endereço / local da instalação</label>
+              <label class="field__label" for="QbAddress-{{ section.id }}">{% if is_customer_mode %}Bairro / cidade da instalação{% else %}Endereço / local da instalação{% endif %}</label>
               <input class="field__input" id="QbAddress-{{ section.id }}" data-qb-client="address" autocomplete="off" maxlength="200">
             </div>
           </div>
         </fieldset>
 
         <fieldset class="qb-card">
-          <legend class="qb-card__title"><span class="qb-card__step">2</span> Itens</legend>
+          <legend class="qb-card__title"><span class="qb-card__step">2</span> {% if is_customer_mode %}Produtos{% else %}Itens{% endif %}</legend>
 
           <div class="qb-search" data-qb-search>
-            <label class="field__label" for="QbSearch-{{ section.id }}">Adicionar produto da loja</label>
+            <label class="field__label" for="QbSearch-{{ section.id }}">{% if is_customer_mode %}Busque e adicione os produtos{% else %}Adicionar produto da loja{% endif %}</label>
             <div class="qb-search__box">
               <input
                 class="field__input qb-search__input"
@@ -163,22 +200,25 @@
                 <tr>
                   <th scope="col">Item</th>
                   <th scope="col" class="qb-table__num">Qtd.</th>
-                  <th scope="col" class="qb-table__num">Unitário (R$)</th>
+                  <th scope="col" class="qb-table__num">{% if is_customer_mode %}Preço{% else %}Unitário (R$){% endif %}</th>
                   <th scope="col" class="qb-table__num">Total</th>
                   <th scope="col"><span class="visually-hidden">Remover</span></th>
                 </tr>
               </thead>
               <tbody data-qb-items></tbody>
             </table>
-            <p class="qb-empty" data-qb-empty>Nenhum item ainda. Busque um produto acima ou adicione um serviço.</p>
+            <p class="qb-empty" data-qb-empty>{% if is_customer_mode %}Nenhum produto ainda. Busque acima pelo nome ou modelo (ex.: câmera dome, DVR 8 canais).{% else %}Nenhum item ainda. Busque um produto acima ou adicione um serviço.{% endif %}</p>
           </div>
 
+          {%- unless is_customer_mode -%}
           <div class="qb-add-service">
             <button type="button" class="qb-btn qb-btn--ghost" data-qb-action="add-service">+ Serviço / mão de obra</button>
             <button type="button" class="qb-btn qb-btn--ghost" data-qb-action="add-custom">+ Item avulso</button>
           </div>
+          {%- endunless -%}
         </fieldset>
 
+        {%- unless is_customer_mode -%}
         <fieldset class="qb-card">
           <legend class="qb-card__title"><span class="qb-card__step">3</span> Condições</legend>
           <div class="qb-grid">
@@ -204,11 +244,25 @@
             </div>
           </div>
         </fieldset>
+        {%- endunless -%}
       </div>
 
       <aside class="qb-summary" aria-label="Resumo do orçamento">
         <div class="qb-summary__card">
           <h2 class="qb-summary__title">Resumo</h2>
+          {%- if is_customer_mode -%}
+          <dl class="qb-totals">
+            <div class="qb-totals__grand"><dt>Total na loja</dt><dd data-qb-total="total">R$ 0,00</dd></div>
+          </dl>
+          <div class="qb-summary__actions">
+            <button type="button" class="qb-btn qb-btn--wa" data-qb-action="whatsapp">Enviar para a DMR no WhatsApp</button>
+            <button type="button" class="button" data-qb-action="buy">Comprar agora</button>
+            <button type="button" class="button button--secondary" data-qb-action="print">Baixar PDF</button>
+          </div>
+          {%- if section.settings.customer_hint != blank -%}
+            <p class="qb-summary__hint">{{ section.settings.customer_hint | escape }}</p>
+          {%- endif -%}
+          {%- else -%}
           <dl class="qb-totals">
             <div><dt>Produtos</dt><dd data-qb-total="products">R$ 0,00</dd></div>
             <div><dt>Serviços</dt><dd data-qb-total="services">R$ 0,00</dd></div>
@@ -241,6 +295,7 @@
             <button type="button" class="qb-btn" data-qb-action="cart-link">Copiar link de compra</button>
           </div>
           <p class="qb-summary__hint">O link de compra leva só os produtos da loja, com o preço da loja. Desconto, serviços e frete do orçamento não entram no carrinho.</p>
+          {%- endif -%}
         </div>
       </aside>
     </div>
@@ -255,10 +310,21 @@
 
 {% schema %}
 {
-  "name": "Orçamentos (equipe)",
+  "name": "Orçamentos",
   "tag": "div",
   "class": "section-quote-builder",
   "settings": [
+    {
+      "type": "select",
+      "id": "mode",
+      "label": "Quem usa esta página",
+      "options": [
+        { "value": "staff", "label": "Equipe (com login)" },
+        { "value": "customer", "label": "Cliente (público)" }
+      ],
+      "default": "staff",
+      "info": "Equipe: preço, desconto e serviços editáveis, só com login. Cliente: preço da loja travado, sem login."
+    },
     {
       "type": "text",
       "id": "staff_tag",
@@ -275,6 +341,35 @@
     { "type": "text", "id": "company_phone", "label": "Telefone / WhatsApp" },
     { "type": "text", "id": "company_email", "label": "E-mail" },
     { "type": "text", "id": "company_address", "label": "Endereço" },
+    {
+      "type": "text",
+      "id": "whatsapp_number",
+      "label": "WhatsApp que recebe os pedidos",
+      "info": "Só números com DDD, ex.: 11965642554. Usado no modo Cliente."
+    },
+    {
+      "type": "header",
+      "content": "Textos do modo Cliente"
+    },
+    { "type": "text", "id": "customer_title", "label": "Título", "default": "Monte seu orçamento" },
+    {
+      "type": "textarea",
+      "id": "customer_intro",
+      "label": "Introdução",
+      "default": "Escolha os produtos, veja o total com o preço da loja e envie para a DMR confirmar instalação e disponibilidade."
+    },
+    {
+      "type": "text",
+      "id": "customer_hint",
+      "label": "Aviso abaixo dos botões",
+      "default": "Instalação e frete não estão inclusos. A equipe DMR confirma valores e prazo pelo WhatsApp."
+    },
+    {
+      "type": "textarea",
+      "id": "customer_disclaimer",
+      "label": "Aviso no PDF",
+      "default": "Simulação feita pelo cliente no site, com preços da loja na data de emissão. Não inclui instalação nem frete e não vale como proposta comercial até a confirmação da DMR."
+    },
     {
       "type": "header",
       "content": "Padrões de um novo orçamento"

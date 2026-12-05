@@ -1,0 +1,26 @@
+{
+  "sections": {
+    "main": {
+      "type": "quote-builder",
+      "settings": {
+        "mode": "customer",
+        "staff_tag": "equipe",
+        "company_name": "DMR Info Tecnologia",
+        "company_doc": "",
+        "company_phone": "Tel.: +55 11 9.8316-1635 | +55 11 3164-7640 · WhatsApp: +55 11 9.6564-2554 | +55 11 9.9009-9688",
+        "company_email": "",
+        "company_address": "Rua Palmeira Lacca, 183 Sala 3 - Sobre Loja",
+        "whatsapp_number": "11965642554",
+        "customer_title": "Monte seu orçamento",
+        "customer_intro": "Escolha os produtos, veja o total com o preço da loja e envie para a DMR confirmar instalação e disponibilidade.",
+        "customer_hint": "Instalação e frete não estão inclusos. A equipe DMR confirma valores e prazo pelo WhatsApp.",
+        "customer_disclaimer": "Simulação feita pelo cliente no site, com preços da loja na data de emissão. Não inclui instalação nem frete e não vale como proposta comercial até a confirmação da DMR.",
+        "valid_days": 7,
+        "default_payment": "PIX, cartão de crédito em até 12x ou boleto",
+        "default_deadline": "A confirmar com a equipe DMR",
+        "default_notes": "Preços da loja na data da simulação, sujeitos à disponibilidade de estoque. Equipamentos com garantia do fabricante.\n\nFale com a DMR:\nWhatsApp: +55 11 9.6564-2554 | +55 11 9.9009-9688\nTelefone: +55 11 3164-7640\nSite: www.dmrinfo.com.br"
+      }
+    }
+  },
+  "order": ["main"]
+}

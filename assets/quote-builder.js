@@ -10,6 +10,11 @@
   e orçamentos no localStorage, imprime/gera PDF, envia texto ao
   WhatsApp e copia o link de carrinho do Shopify.
 
+  MODO CLIENTE (config.mode = 'customer', página "Monte seu orçamento"):
+  preço da loja só para leitura, sem serviço/desconto/frete, número
+  SIM-AAMMDD-NNN, "Enviar para a DMR" abre o WhatsApp da empresa
+  e "Comprar agora" leva ao carrinho. Rascunho em chaves "-cliente".
+
   OBSERVACOES:
   - Todo texto digitado entra no DOM por textContent/value (sem
     innerHTML), para não executar HTML vindo de campos.
@@ -24,16 +29,19 @@
   var host = document.querySelector('[data-quote-builder]');
   if (!core || !host) return;
 
-  var STORE_KEY = 'dmr-quotes-v1';
-  var DRAFT_KEY = 'dmr-quote-draft-v1';
-  var SEQ_KEY = 'dmr-quote-seq-v1';
   var MAX_SAVED = 300;
   var SEARCH_DELAY = 250;
   var DRAFT_DELAY = 600;
 
   var rootPath = host.getAttribute('data-root') || '/';
   var config = readConfig();
-  var state = readStore(DRAFT_KEY, null) || createQuote();
+  // Modo cliente: preços travados, só produtos, pedido vai para o WhatsApp da DMR.
+  var isCustomer = config.mode === 'customer';
+  var keySuffix = isCustomer ? '-cliente' : '';
+  var STORE_KEY = 'dmr-quotes-v1' + keySuffix;
+  var DRAFT_KEY = 'dmr-quote-draft-v1' + keySuffix;
+  var SEQ_KEY = 'dmr-quote-seq-v1' + keySuffix;
+  var state = sanitize(readStore(DRAFT_KEY, null) || createQuote());
   var draftTimer = null;
   var statusTimer = null;
 
@@ -56,6 +64,21 @@
 
   function writeStore(key, value) {
     try { window.localStorage.setItem(key, JSON.stringify(value)); return true; } catch (error) { return false; }
+  }
+
+  // Cliente nunca carrega serviço, desconto ou frete (nem de rascunho alterado à mão).
+  function sanitize(quote) {
+    return isCustomer ? core.toCustomerQuote(quote) : quote;
+  }
+
+  // Campos que só existem no modo equipe: ignora se não estiverem na página.
+  function setValue(selector, value) {
+    var node = $(selector);
+    if (node) node.value = value;
+  }
+
+  function newNumber(date) {
+    return core.quoteNumber(date, nextSequence(date), isCustomer ? 'SIM' : 'DMR');
   }
 
   function uid() {
@@ -96,7 +119,7 @@
     var d = config.defaults || {};
     return {
       id: uid(),
-      number: core.quoteNumber(now, nextSequence(now)),
+      number: newNumber(now),
       createdAt: now.toISOString(),
       validDays: Number(d.validDays) || 7,
       client: { name: '', doc: '', phone: '', email: '', address: '' },
@@ -145,11 +168,11 @@
       var value = state[input.getAttribute('data-qb-field')];
       input.value = value == null ? '' : value;
     });
-    $('[data-qb-discount-mode]').value = state.discount.mode;
-    $('[data-qb-discount-value]').value = state.discount.value
+    setValue('[data-qb-discount-mode]', state.discount.mode);
+    setValue('[data-qb-discount-value]', state.discount.value
       ? (state.discount.mode === 'amount' ? core.moneyInputValue(state.discount.value) : String(state.discount.value).replace('.', ','))
-      : '';
-    $('[data-qb-shipping]').value = state.shippingCents ? core.moneyInputValue(state.shippingCents) : '';
+      : '');
+    setValue('[data-qb-shipping]', state.shippingCents ? core.moneyInputValue(state.shippingCents) : '');
     renderItems();
     renderTotals();
   }
@@ -186,7 +209,9 @@
       body.appendChild(el('tr', { 'data-key': item.key }, [
         itemTitleCell(item),
         el('td', { class: 'qb-table__num' }, [el('input', { class: 'field__input qb-num', type: 'number', min: '1', max: '9999', inputmode: 'numeric', value: String(item.qty), 'aria-label': 'Quantidade', 'data-qb-qty': item.key })]),
-        el('td', { class: 'qb-table__num' }, [el('input', { class: 'field__input qb-num qb-num--money', inputmode: 'decimal', value: core.moneyInputValue(item.unitCents), 'aria-label': 'Valor unitário', 'data-qb-price': item.key })]),
+        el('td', { class: 'qb-table__num' }, [isCustomer
+          ? el('span', { class: 'qb-price-text', text: core.formatMoney(item.unitCents) })
+          : el('input', { class: 'field__input qb-num qb-num--money', inputmode: 'decimal', value: core.moneyInputValue(item.unitCents), 'aria-label': 'Valor unitário', 'data-qb-price': item.key })]),
         el('td', { class: 'qb-table__num qb-line-total', 'data-qb-line': item.key, text: core.formatMoney(core.lineTotal(item)) }),
         el('td', {}, [el('button', { type: 'button', class: 'qb-remove', 'aria-label': 'Remover ' + (item.title || 'item'), 'data-qb-remove': item.key, text: '×' })])
       ]));
@@ -303,6 +328,7 @@
   function renderSaved(filter) {
     var term = (filter || '').toLowerCase();
     var list = $('[data-qb-saved-list]');
+    if (!list) return;
     var quotes = savedQuotes();
     $('[data-qb-saved-count]').textContent = String(quotes.length);
     list.textContent = '';
@@ -332,10 +358,11 @@
   }
 
   function loadQuote(quote) {
-    state = quote;
+    state = sanitize(quote);
     writeStore(DRAFT_KEY, state);
     renderFields();
-    $('[data-qb-saved]').open = false;
+    var saved = $('[data-qb-saved]');
+    if (saved) saved.open = false;
     setStatus('Orçamento ' + quote.number + ' aberto.');
   }
 
@@ -357,7 +384,30 @@
     });
   }
 
+  function hasContact() {
+    var missing = ['name', 'phone'].filter(function (field) { return !String(state.client[field] || '').trim(); })[0];
+    if (!missing) return true;
+    setStatus(missing === 'name' ? 'Informe seu nome.' : 'Informe seu WhatsApp.', 'error');
+    $('[data-qb-client="' + missing + '"]').focus();
+    return false;
+  }
+
+  // Cliente manda o pedido para o WhatsApp da DMR (número da configuração da seção).
+  function sendRequest() {
+    if (!hasContent() || !hasContact()) return;
+    var number = core.whatsappNumber(config.company.whatsapp);
+    window.open('https://wa.me/' + number + '?text=' + encodeURIComponent(core.requestText(state)), '_blank', 'noopener');
+    if (!number) setStatus('WhatsApp da DMR não configurado: escolha o contato no WhatsApp.', 'warn');
+  }
+
+  function buyNow() {
+    var link = core.cartPermalink(window.location.origin, rootPath, state.items);
+    if (!link) { setStatus('Adicione pelo menos um produto.', 'error'); return; }
+    window.location.href = link;
+  }
+
   function sendWhatsapp() {
+    if (isCustomer) { sendRequest(); return; }
     if (!hasContent()) return;
     var number = core.whatsappNumber(state.client.phone);
     var url = 'https://wa.me/' + number + '?text=' + encodeURIComponent(core.whatsappText(state, config.company));
@@ -480,10 +530,10 @@
       return;
     }
     switch (action.getAttribute('data-qb-action')) {
-      case 'new': loadQuote(createQuote()); setStatus('Novo orçamento iniciado.'); break;
+      case 'new': loadQuote(createQuote()); setStatus(isCustomer ? 'Lista limpa.' : 'Novo orçamento iniciado.'); break;
       case 'duplicate': {
         var now = new Date();
-        loadQuote(Object.assign({}, state, { id: uid(), number: core.quoteNumber(now, nextSequence(now)), createdAt: now.toISOString() }));
+        loadQuote(Object.assign({}, state, { id: uid(), number: newNumber(now), createdAt: now.toISOString() }));
         setStatus('Cópia criada. Lembre de salvar.');
         break;
       }
@@ -493,6 +543,7 @@
       case 'print': printQuote(); break;
       case 'whatsapp': sendWhatsapp(); break;
       case 'cart-link': copyCartLink(); break;
+      case 'buy': buyNow(); break;
     }
   });
 

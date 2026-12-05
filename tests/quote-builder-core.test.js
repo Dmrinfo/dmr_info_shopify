@@ -86,3 +86,47 @@ test('whatsappText resume itens e total', () => {
   assert.match(text, /\*Total: R\$ 300,00\*/);
   assert.match(text, /Válido até: 24\/11\/2026/);
 });
+
+test('quoteNumber aceita prefixo para simulações do cliente', () => {
+  const d = new Date(2026, 11, 5);
+  assert.equal(core.quoteNumber(d, 3, 'SIM'), 'SIM-261205-003');
+  assert.equal(core.quoteNumber(d, 3, ''), 'DMR-261205-003');
+  assert.equal(core.quoteNumber(d, 3, 'x y!'), 'DMR-261205-003');
+});
+
+test('toCustomerQuote deixa só produtos e zera desconto e frete sem mutar', () => {
+  const quote = {
+    number: 'SIM-261205-001',
+    items: [
+      { type: 'product', title: 'DVR', qty: 1, unitCents: 69990 },
+      { type: 'service', title: 'Instalação', qty: 1, unitCents: 30000 },
+      { type: 'custom', title: 'Avulso', qty: 1, unitCents: 1000 }
+    ],
+    discount: { mode: 'percent', value: 50 },
+    shippingCents: 5000
+  };
+  const safe = core.toCustomerQuote(quote);
+  assert.deepEqual(safe.items.map((i) => i.title), ['DVR']);
+  assert.deepEqual(safe.discount, { mode: 'percent', value: 0 });
+  assert.equal(safe.shippingCents, 0);
+  assert.equal(core.computeTotals(safe).total, 69990);
+  assert.equal(quote.items.length, 3);
+  assert.equal(quote.shippingCents, 5000);
+  assert.deepEqual(core.toCustomerQuote(null).items, []);
+});
+
+test('requestText monta pedido do cliente para a DMR com contato', () => {
+  const quote = {
+    number: 'SIM-261205-001',
+    client: { name: 'Ana', phone: '(11) 91234-5678', email: 'ana@x.com', address: 'Mooca' },
+    items: [{ type: 'product', title: 'Câmera', qty: 4, unitCents: 20000 }]
+  };
+  const text = core.requestText(quote);
+  assert.match(text, /SIM-261205-001/);
+  assert.match(text, /4x Câmera — R\$\s800,00/);
+  assert.match(text, /Total na loja: R\$\s800,00/);
+  assert.match(text, /Nome: Ana/);
+  assert.match(text, /WhatsApp: \(11\) 91234-5678/);
+  assert.match(text, /Local: Mooca/);
+  assert.doesNotMatch(core.requestText({ items: [] }), /Nome:/);
+});

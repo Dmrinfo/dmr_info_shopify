@@ -10,6 +10,10 @@
   e campos de assinatura. O CSS de impressão (quote-builder.css)
   esconde o resto da página e mostra só este documento.
 
+  MODO CLIENTE (config.mode = 'customer'):
+  rótulo vem de config.docLabel ("Simulação"), aviso de
+  config.docDisclaimer abaixo do cabeçalho e sem assinaturas.
+
   ONDE É USADO:
   window.DMRQuoteDoc.render(container, quote, config, core),
   chamado por assets/quote-builder.js no botão "Imprimir / PDF".
@@ -50,7 +54,7 @@
       contact ? el('span', null, contact) : null
     ]);
     var meta = el('div', 'qb-doc__meta', null, [
-      el('span', 'qb-doc__kicker', 'Orçamento'),
+      el('span', 'qb-doc__kicker', config.docLabel || 'Orçamento'),
       el('strong', 'qb-doc__number', quote.number),
       el('span', null, 'Emissão: ' + core.formatDate(quote.createdAt)),
       el('span', null, 'Válido até: ' + core.formatDate(core.addDays(quote.createdAt, quote.validDays)))
@@ -115,6 +119,7 @@
   }
 
   function signatures(config) {
+    if (config.mode === 'customer') return null;
     var name = (config.company && config.company.name) || 'Empresa';
     return el('section', 'qb-doc__signs', null, [
       el('div', null, null, [el('span', 'qb-doc__sign-line'), el('span', null, name)]),
@@ -127,6 +132,7 @@
     container.textContent = '';
     container.appendChild(el('article', 'qb-doc__page', null, [
       header(quote, config, core),
+      config.docDisclaimer ? el('p', 'qb-doc__disclaimer', config.docDisclaimer) : null,
       clientBlock(quote),
       itemsTable(quote, core),
       totalsBlock(quote, core),

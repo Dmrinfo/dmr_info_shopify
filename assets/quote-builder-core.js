@@ -103,11 +103,22 @@
     return s;
   }
 
-  /* DMR-AAMMDD-NNN */
-  function quoteNumber(date, sequence) {
+  /* PREFIXO-AAMMDD-NNN (prefixo padrão DMR; SIM nas simulações do cliente) */
+  function quoteNumber(date, sequence, prefix) {
     var d = date instanceof Date ? date : new Date(date);
+    var safePrefix = /^[A-Z]{2,5}$/.test(String(prefix || '')) ? prefix : 'DMR';
     var stamp = pad(d.getFullYear() % 100, 2) + pad(d.getMonth() + 1, 2) + pad(d.getDate(), 2);
-    return 'DMR-' + stamp + '-' + pad(clampInt(sequence, 1, 999), 3);
+    return safePrefix + '-' + stamp + '-' + pad(clampInt(sequence, 1, 999), 3);
+  }
+
+  /* Versão do cliente: só produtos da loja, sem desconto nem frete */
+  function toCustomerQuote(quote) {
+    var source = quote || {};
+    return Object.assign({}, source, {
+      items: (source.items || []).filter(function (item) { return item && item.type === 'product'; }),
+      discount: { mode: 'percent', value: 0 },
+      shippingCents: 0
+    });
   }
 
   function addDays(isoDate, days) {
@@ -160,8 +171,32 @@
     return lines.join('\n');
   }
 
+  /* Mensagem que o cliente manda para a DMR pedindo confirmação */
+  function requestText(quote) {
+    var totals = computeTotals(quote);
+    var client = (quote && quote.client) || {};
+    var lines = ['Olá, DMR! Montei um orçamento no site e quero confirmar valores e instalação.'];
+    if (quote && quote.number) lines.push('*Simulação ' + quote.number + '*');
+    lines.push('');
+    ((quote && quote.items) || []).map(normalizeItem).forEach(function (item) {
+      lines.push('• ' + item.qty + 'x ' + item.title + ' — ' + formatMoney(lineTotal(item)));
+    });
+    lines.push('');
+    lines.push('*Total na loja: ' + formatMoney(totals.total) + '*');
+    var contact = [
+      client.name ? 'Nome: ' + client.name : '',
+      client.phone ? 'WhatsApp: ' + client.phone : '',
+      client.email ? 'E-mail: ' + client.email : '',
+      client.address ? 'Local: ' + client.address : ''
+    ].filter(Boolean);
+    if (contact.length) lines.push('', contact.join('\n'));
+    return lines.join('\n');
+  }
+
   var api = {
     parseMoney: parseMoney,
+    toCustomerQuote: toCustomerQuote,
+    requestText: requestText,
     formatMoney: formatMoney,
     moneyInputValue: moneyInputValue,
     lineTotal: lineTotal,
